@@ -16,6 +16,15 @@ test('normalizes URLs with or without https to the same value', () => {
   assert.equal(normalizeUrl('example.com'), 'https://example.com/');
 });
 
+test('preserves bare host-and-port URLs while rejecting explicit non-web schemes', () => {
+  assert.equal(
+    normalizeUrl('example.com:8080/path'),
+    'https://example.com:8080/path',
+  );
+  assert.throws(() => normalizeUrl('mailto:alice@example.com'), /HTTP or HTTPS/);
+  assert.throws(() => normalizeUrl('ftp://example.com'), /HTTP or HTTPS/);
+});
+
 test('loads empty bookmark storage without throwing', () => {
   assert.deepEqual(loadBookmarks(null), []);
   assert.deepEqual(loadBookmarks(''), []);

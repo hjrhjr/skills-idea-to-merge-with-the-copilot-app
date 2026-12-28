@@ -72,6 +72,23 @@
     }
   }
 
+  function latestBookmarks(): Bookmark[] {
+    try {
+      return loadBookmarks(localStorage.getItem(STORAGE_KEY));
+    } catch {
+      return bookmarks;
+    }
+  }
+
+  function coordinateStorageMutation(action: () => void): Promise<void> {
+    if (navigator.locks?.request) {
+      return navigator.locks.request(STORAGE_KEY, action);
+    }
+
+    action();
+    return Promise.resolve();
+  }
+
   async function copySlug(slug: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(slug);
@@ -127,15 +144,15 @@
     listHeader.hidden = isEmpty;
   }
 
-  function uniqueSlug(): string {
+  function uniqueSlug(existing: Bookmark[]): string {
     let slug: string;
     do {
       slug = generateSlug();
-    } while (bookmarks.some((bookmark) => bookmark.slug === slug));
+    } while (existing.some((bookmark) => bookmark.slug === slug));
     return slug;
   }
 
-  form?.addEventListener('submit', (event) => {
+  form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!input) {
       return;
@@ -144,13 +161,18 @@
     input.setCustomValidity('');
     try {
       const url = normalizeUrl(input.value);
-      const bookmark = { url, slug: uniqueSlug() };
-      bookmarks = [bookmark, ...bookmarks];
-      render();
-      const persisted = persist();
+      let bookmark: Bookmark | undefined;
+      let persisted = false;
+      await coordinateStorageMutation(() => {
+        const latest = latestBookmarks();
+        bookmark = { url, slug: uniqueSlug(latest) };
+        bookmarks = [bookmark, ...latest];
+        render();
+        persisted = persist();
+      });
       form.reset();
       input.focus();
-      if (persisted) {
+      if (persisted && bookmark) {
         announce(`Saved ${bookmark.slug}.`);
       }
     } catch (error) {
@@ -166,19 +188,37 @@
     announce('');
   });
 
-  clearButton?.addEventListener('click', () => {
+  clearButton?.addEventListener('click', async () => {
     if (!window.confirm('Clear all saved bookmarks?')) {
       return;
     }
 
-    bookmarks = [];
-    render();
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      await coordinateStorageMutation(() => {
+        bookmarks = [];
+        render();
+        localStorage.removeItem(STORAGE_KEY);
+      });
       announce('All bookmarks cleared.');
     } catch {
+      bookmarks = [];
+      render();
       announce('Cleared for this visit, but browser storage could not be updated.');
     }
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) {
+      return;
+    }
+
+    void coordinateStorageMutation(() => {
+      bookmarks = latestBookmarks();
+      render();
+      announce('Bookmarks updated from another tab.');
+    }).catch(() => {
+      announce('Could not refresh bookmarks from the other tab.');
+    });
   });
 
   try {
@@ -237,6 +277,10 @@
     color: var(--accent);
   }
 
+  .bookmark-manager [hidden] {
+    display: none !important;
+  }
+
   .bookmark-manager .empty {
     display: grid;
     justify-items: center;
@@ -265,6 +309,13 @@
   }
 
   .bookmark-manager li.bookmark {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
     justify-content: space-between;
     padding: 0.85rem;
     background: color-mix(in srgb, Canvas 82%, transparent);
@@ -291,6 +342,8 @@
     min-width: 0;
     color: inherit;
     font-weight: 600;
+    overflow-wrap: anywhere;
+    word-break: break-word;
     text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
     text-underline-offset: 0.18em;
   }

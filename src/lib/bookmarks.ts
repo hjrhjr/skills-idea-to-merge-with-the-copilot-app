@@ -12,8 +12,25 @@ export function normalizeUrl(value: string): string {
     throw new TypeError('A URL is required.');
   }
 
-  const hasProtocol = /^[A-Za-z][A-Za-z\d+.-]*:\/\//.test(input);
-  const candidate = hasProtocol ? input : `https://${input}`;
+  const explicitScheme = /^([A-Za-z][A-Za-z\d+.-]*):/.exec(input);
+  const isHostWithPort =
+    /^(?:localhost|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}):\d{1,5}(?:[/?#]|$)/i.test(
+      input,
+    ) ||
+    /^(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?:[/?#]|$)/.test(input);
+
+  if (explicitScheme) {
+    const scheme = explicitScheme[1].toLowerCase();
+    if (scheme === 'http' || scheme === 'https') {
+      if (!/^https?:\/\//i.test(input)) {
+        throw new TypeError('Enter a complete HTTP or HTTPS URL.');
+      }
+    } else if (!isHostWithPort) {
+      throw new TypeError('Enter an HTTP or HTTPS URL.');
+    }
+  }
+
+  const candidate = /^https?:\/\//i.test(input) ? input : `https://${input}`;
   const url = new URL(candidate);
 
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
